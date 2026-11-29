@@ -19,7 +19,7 @@ const RatingReviewSection = () => {
     ? approvedReviews
     : approvedReviews.filter((r) => r.rating === Number(starFilter));
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
 
@@ -29,7 +29,7 @@ const RatingReviewSection = () => {
     }
 
     try {
-      submitReview(formData);
+      await submitReview(formData);
       setSuccessMsg('Thank you! Your rating and review has been submitted for Admin verification and will appear on the site once approved.');
       setFormData({ name: '', location: '', rating: 5, comment: '', packageName: '' });
       setTimeout(() => {

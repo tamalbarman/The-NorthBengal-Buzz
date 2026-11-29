@@ -1,6 +1,5 @@
 import React, { useEffect, useRef } from 'react';
 import { useAntiBot } from '../context/AntiBotContext';
-import { SITE_CONFIG } from '../config/siteConfig';
 
 const AntiBotVerificationModal = () => {
   const {
@@ -9,10 +8,13 @@ const AntiBotVerificationModal = () => {
     challenge,
     userAnswer,
     setUserAnswer,
+    hpField,
+    setHpField,
     submitVerification,
     errorMsg,
     isSuccess,
-    pendingMessage,
+    isVerifying,
+    verifiedUrl,
     refreshChallenge
   } = useAntiBot();
 
@@ -63,11 +65,27 @@ const AntiBotVerificationModal = () => {
         </div>
 
         <form onSubmit={submitVerification} className="antibot-form">
+          {/* Honeypot field hidden from human users */}
+          <input
+            type="text"
+            name="website"
+            value={hpField}
+            onChange={(e) => setHpField(e.target.value)}
+            tabIndex={-1}
+            autoComplete="off"
+            aria-hidden="true"
+            style={{ position: 'absolute', left: '-9999px', width: '1px', height: '1px', opacity: 0 }}
+          />
+
           <div className="antibot-challenge-box">
             <span className="antibot-label">Security Challenge:</span>
             <div className="antibot-expression-row">
               <span className="antibot-math-text">
-                What is <strong>{challenge.q}</strong> = ?
+                {challenge.token ? (
+                  <>What is <strong>{challenge.q}</strong> = ?</>
+                ) : (
+                  <strong>{challenge.q || 'Loading challenge...'}</strong>
+                )}
               </span>
               <button
                 type="button"
@@ -89,7 +107,7 @@ const AntiBotVerificationModal = () => {
               onChange={(e) => setUserAnswer(e.target.value)}
               placeholder="Enter your answer"
               required
-              disabled={isSuccess}
+              disabled={isSuccess || isVerifying || !challenge.token}
             />
           </div>
 
@@ -99,12 +117,12 @@ const AntiBotVerificationModal = () => {
             </div>
           )}
 
-          {isSuccess && (
+          {isSuccess && verifiedUrl && (
             <div className="antibot-success-msg">
               <i className="fas fa-circle-check"></i> Verification successful! Opening WhatsApp...
               <div style={{ marginTop: '0.8rem' }}>
                 <a
-                  href={SITE_CONFIG.getWhatsAppUrl(pendingMessage || 'Hello The Northbengal Buzz!')}
+                  href={verifiedUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{ color: '#25d366', fontWeight: '700', textDecoration: 'underline', fontSize: '1.3rem' }}
@@ -118,11 +136,11 @@ const AntiBotVerificationModal = () => {
           <button
             type="submit"
             className={`btn btn-primary antibot-submit-btn ${isSuccess ? 'btn-success' : ''}`}
-            disabled={isSuccess}
+            disabled={isSuccess || isVerifying || !challenge.token}
           >
-            {isSuccess ? (
+            {isSuccess || isVerifying ? (
               <>
-                <i className="fas fa-spinner fa-spin"></i> Connecting...
+                <i className="fas fa-spinner fa-spin"></i> {isVerifying ? 'Verifying...' : 'Connecting...'}
               </>
             ) : (
               <>
@@ -133,7 +151,7 @@ const AntiBotVerificationModal = () => {
         </form>
 
         <div className="antibot-footer-notice">
-          <i className="fas fa-lock"></i> Verification is remembered for this browsing session. No personal data collected.
+          <i className="fas fa-lock"></i> Server-verified session check. Phone numbers are never exposed in page source.
         </div>
       </div>
     </div>

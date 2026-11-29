@@ -2,12 +2,7 @@ const express = require('express');
 const router = express.Router();
 const Package = require('../models/Package');
 const { verifyAdmin } = require('../middleware/auth');
-
-// Simple XSS Sanitization Helper
-const sanitizeStr = (str) => {
-  if (typeof str !== 'string') return str;
-  return str.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-};
+const { sanitizeStr, isValidImageUrl } = require('../utils/validation');
 
 // GET /api/packages - Public: Get all tour packages
 router.get('/', async (req, res) => {
@@ -15,7 +10,8 @@ router.get('/', async (req, res) => {
     const pkgs = await Package.find({}).sort({ createdAt: -1 });
     return res.json(pkgs);
   } catch (error) {
-    return res.status(500).json({ message: 'Error fetching packages', error: error.message });
+    console.error('Error fetching packages:', error);
+    return res.status(500).json({ message: 'Error fetching packages' });
   }
 });
 
@@ -23,34 +19,36 @@ router.get('/', async (req, res) => {
 router.post('/', verifyAdmin, async (req, res) => {
   try {
     const { title, category, originalPrice, discountPercent, duration, tag, tagIcon, image, description } = req.body;
-    
+
     if (!title || originalPrice === undefined) {
       return res.status(400).json({ message: 'Package title and original price are required.' });
     }
 
-    const orig = Number(originalPrice) || 0;
-    const discount = Number(discountPercent) || 0;
+    const safeImage = image && isValidImageUrl(image) ? image.trim() : '/assets/images/img-13.jpg';
+    const orig = Math.max(0, Number(originalPrice) || 0);
+    const discount = Math.min(90, Math.max(0, Number(discountPercent) || 0));
     const finalPrice = discount > 0 ? Math.round(orig * (1 - discount / 100)) : orig;
 
     const newPkg = new Package({
       id: `pkg-${Date.now()}`,
-      category: sanitizeStr(category) || 'offbeat',
-      title: sanitizeStr(title),
-      description: sanitizeStr(description) || '',
+      category: sanitizeStr(category, 50) || 'offbeat',
+      title: sanitizeStr(title, 150),
+      description: sanitizeStr(description, 1000) || '',
       originalPrice: orig,
       discountPercent: discount,
       numericPrice: finalPrice,
       price: `₹${finalPrice.toLocaleString('en-IN')}`,
-      duration: sanitizeStr(duration) || '3 Days / 2 Nights',
-      tag: sanitizeStr(tag) || 'Featured',
-      tagIcon: sanitizeStr(tagIcon) || 'fas fa-star',
-      image: sanitizeStr(image) || '/assets/images/img-13.jpg'
+      duration: sanitizeStr(duration, 80) || '3 Days / 2 Nights',
+      tag: sanitizeStr(tag, 50) || 'Featured',
+      tagIcon: sanitizeStr(tagIcon, 50) || 'fas fa-star',
+      image: safeImage
     });
 
     await newPkg.save();
     return res.status(201).json(newPkg);
   } catch (error) {
-    return res.status(400).json({ message: 'Failed to create package', error: error.message });
+    console.error('Failed to create package:', error);
+    return res.status(400).json({ message: 'Failed to create package' });
   }
 });
 
@@ -64,17 +62,21 @@ router.put('/:id', verifyAdmin, async (req, res) => {
 
     const { title, category, originalPrice, discountPercent, duration, tag, tagIcon, image, description } = req.body;
 
-    if (title !== undefined) pkg.title = sanitizeStr(title);
-    if (category !== undefined) pkg.category = sanitizeStr(category);
-    if (originalPrice !== undefined) pkg.originalPrice = Number(originalPrice);
-    if (discountPercent !== undefined) pkg.discountPercent = Number(discountPercent);
-    if (duration !== undefined) pkg.duration = sanitizeStr(duration);
-    if (tag !== undefined) pkg.tag = sanitizeStr(tag);
-    if (tagIcon !== undefined) pkg.tagIcon = sanitizeStr(tagIcon);
-    if (image !== undefined) pkg.image = sanitizeStr(image);
-    if (description !== undefined) pkg.description = sanitizeStr(description);
+    if (title !== undefined) pkg.title = sanitizeStr(title, 150);
+    if (category !== undefined) pkg.category = sanitizeStr(category, 50);
+    if (originalPrice !== undefined) pkg.originalPrice = Math.max(0, Number(originalPrice) || 0);
+    if (discountPercent !== undefined) pkg.discountPercent = Math.min(90, Math.max(0, Number(discountPercent) || 0));
+    if (duration !== undefined) pkg.duration = sanitizeStr(duration, 80);
+    if (tag !== undefined) pkg.tag = sanitizeStr(tag, 50);
+    if (tagIcon !== undefined) pkg.tagIcon = sanitizeStr(tagIcon, 50);
+    if (image !== undefined) {
+      if (!isValidImageUrl(image)) {
+        return res.status(400).json({ message: 'Invalid image URL format.' });
+      }
+      pkg.image = image.trim();
+    }
+    if (description !== undefined) pkg.description = sanitizeStr(description, 1000);
 
-    // Recalculate price
     const orig = pkg.originalPrice;
     const discount = pkg.discountPercent || 0;
     const finalPrice = discount > 0 ? Math.round(orig * (1 - discount / 100)) : orig;
@@ -84,7 +86,8 @@ router.put('/:id', verifyAdmin, async (req, res) => {
     await pkg.save();
     return res.json(pkg);
   } catch (error) {
-    return res.status(400).json({ message: 'Failed to update package', error: error.message });
+    console.error('Failed to update package:', error);
+    return res.status(400).json({ message: 'Failed to update package' });
   }
 });
 
@@ -97,7 +100,8 @@ router.delete('/:id', verifyAdmin, async (req, res) => {
     }
     return res.json({ success: true, message: 'Package deleted successfully' });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to delete package', error: error.message });
+    console.error('Failed to delete package:', error);
+    return res.status(500).json({ message: 'Failed to delete package' });
   }
 });
 

@@ -1,14 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useTheme } from '../context/ThemeContext';
-import { useCMS } from '../context/CMSContext';
 import { SITE_CONFIG } from '../config/siteConfig';
 import ThemeToggle from './ThemeToggle';
 
 const Navbar = () => {
   const [menuActive, setMenuActive] = useState(false);
-  const { theme, toggleTheme } = useTheme();
-  const { isAdminLoggedIn } = useCMS();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -102,9 +98,6 @@ const Navbar = () => {
         </a>
         <Link to="/book" className={isActive('/book') ? 'active' : ''} onClick={closeMenu}>
           book
-        </Link>
-        <Link to="/admin" className={`nav-admin-link ${isActive('/admin') ? 'active' : ''}`} onClick={closeMenu}>
-          <i className="fas fa-user-shield"></i> {isAdminLoggedIn ? 'Admin CMS' : 'Admin'}
         </Link>
       </nav>
 

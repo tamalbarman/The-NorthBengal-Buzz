@@ -13,6 +13,10 @@ const AdminPage = () => {
     visitorMedia,
     approveVisitorMedia,
     rejectVisitorMedia,
+    bookings,
+    updateBookingStatus,
+    deleteBooking,
+    backendOnline,
     isAdminLoggedIn,
     loginAdmin,
     logoutAdmin,
@@ -55,7 +59,7 @@ const AdminPage = () => {
     setAuthError('');
     const success = await loginAdmin(passwordInput);
     if (!success) {
-      setAuthError('Invalid Admin Password. If not changed, default password is: admin123');
+      setAuthError('Invalid Admin Password. Please check your credentials and try again.');
     } else {
       setPasswordInput('');
     }
@@ -159,7 +163,7 @@ const AdminPage = () => {
               <label><i className="fas fa-lock"></i> Admin Password</label>
               <input
                 type="password"
-                placeholder="Enter password (default: admin123)"
+                placeholder="Enter admin password"
                 value={passwordInput}
                 onChange={(e) => setPasswordInput(e.target.value)}
                 required
@@ -169,9 +173,6 @@ const AdminPage = () => {
             <button type="submit" className="btn btn-primary btn-block">
               <i className="fas fa-sign-in-alt"></i> Login to Admin Panel
             </button>
-            <div className="login-hint">
-              <span>Demo Login Password: <code>admin123</code></span>
-            </div>
           </form>
         </div>
       </div>
@@ -181,6 +182,7 @@ const AdminPage = () => {
   // Calculate statistics
   const pendingReviewsCount = reviews.filter((r) => r.status === 'pending').length;
   const pendingMediaCount = visitorMedia.filter((m) => m.status === 'pending').length;
+  const pendingBookingsCount = bookings.filter((b) => b.status === 'pending').length;
   const discountedPkgCount = packages.filter((p) => (p.discountPercent || 0) > 0).length;
 
   return (
@@ -275,6 +277,13 @@ const AdminPage = () => {
             onClick={() => setActiveTab('media')}
           >
             <i className="fas fa-photo-video"></i> Visitor Media (Max 3) {pendingMediaCount > 0 && <span className="badge-pending">{pendingMediaCount}</span>}
+          </button>
+
+          <button
+            className={`tab-btn ${activeTab === 'bookings' ? 'active' : ''}`}
+            onClick={() => setActiveTab('bookings')}
+          >
+            <i className="fas fa-calendar-check"></i> Bookings ({bookings.length}) {pendingBookingsCount > 0 && <span className="badge-pending">{pendingBookingsCount}</span>}
           </button>
         </div>
 
@@ -497,6 +506,91 @@ const AdminPage = () => {
               ) : (
                 <p className="text-muted">No visitor photos uploaded yet.</p>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: BOOKING INQUIRIES */}
+        {activeTab === 'bookings' && (
+          <div className="admin-tab-pane">
+            <div className="pane-header">
+              <div>
+                <h3>Customer Booking Inquiries</h3>
+                <p>
+                  Track and confirm trip booking requests submitted via the booking form.
+                  {!backendOnline && ' (Offline local mode)'}
+                </p>
+              </div>
+            </div>
+
+            <div className="admin-table-wrapper">
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Guest</th>
+                    <th>Contact</th>
+                    <th>Package</th>
+                    <th>Dates & Guests</th>
+                    <th>Est. Total</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bookings.length > 0 ? (
+                    bookings.map((bk) => (
+                      <tr key={bk.id}>
+                        <td>
+                          <strong>{bk.name}</strong>
+                          <br />
+                          <small className="text-muted">{bk.address || 'N/A'}</small>
+                        </td>
+                        <td>
+                          <span>{bk.phone}</span>
+                          <br />
+                          <small className="text-muted">{bk.email}</small>
+                        </td>
+                        <td>{bk.packageTitle || bk.destination}</td>
+                        <td>
+                          <span>{bk.guests} Guests</span>
+                          <br />
+                          <small className="text-muted">{bk.arrival || 'TBD'} → {bk.leaving || 'TBD'}</small>
+                        </td>
+                        <td><strong className="text-teal">₹{Number(bk.estimatedTotal || 0).toLocaleString('en-IN')}</strong></td>
+                        <td><span className="category-pill">{bk.status}</span></td>
+                        <td>
+                          <div className="table-btn-group">
+                            {bk.status !== 'confirmed' && (
+                              <button
+                                className="btn btn-sm btn-outline-primary"
+                                onClick={() => updateBookingStatus(bk.id, 'confirmed')}
+                              >
+                                <i className="fas fa-check"></i> Confirm
+                              </button>
+                            )}
+                            <button
+                              className="btn btn-sm btn-outline-danger"
+                              onClick={() => {
+                                if (window.confirm(`Delete booking inquiry from "${bk.name}"?`)) {
+                                  deleteBooking(bk.id);
+                                }
+                              }}
+                            >
+                              <i className="fas fa-trash-alt"></i> Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan="7" className="text-muted" style={{ textAlign: 'center', padding: '2rem' }}>
+                        No booking inquiries received yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
         )}

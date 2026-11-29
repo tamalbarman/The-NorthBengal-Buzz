@@ -16,7 +16,6 @@ import HimalayanCulturalGuide from '../components/HimalayanCulturalGuide';
 import { useCMS } from '../context/CMSContext';
 import { useAntiBot } from '../context/AntiBotContext';
 import { teaProductsData } from '../data/teaProductsData';
-import { SITE_CONFIG } from '../config/siteConfig';
 
 const HomePage = () => {
   const { packages } = useCMS();
@@ -43,7 +42,7 @@ const HomePage = () => {
         <div className="slide">
           <div className="content">
             <span className="badge"><i className="fas fa-compass"></i> Authentic Himalayan Exploration</span>
-            <h3>Explore North Bengal & Pure Darjeeling Teas</h3>
+            <h1>Explore North Bengal & Pure Darjeeling Teas</h1>
             <p>Traverse pristine tea estates, mist-covered valleys, and towering Himalayan heights with curations from local experts.</p>
             <div className="btn-group">
               <Link to="/package" className="btn btn-primary">Discover Packages <i className="fas fa-arrow-right"></i></Link>

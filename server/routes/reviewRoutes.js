@@ -2,12 +2,7 @@ const express = require('express');
 const router = express.Router();
 const Review = require('../models/Review');
 const { verifyAdmin } = require('../middleware/auth');
-
-// Simple XSS Sanitization Helper
-const sanitizeStr = (str) => {
-  if (typeof str !== 'string') return str;
-  return str.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-};
+const { sanitizeStr, isValidStatus } = require('../utils/validation');
 
 // GET /api/reviews - Public: Get approved guest reviews
 router.get('/', async (req, res) => {
@@ -15,7 +10,8 @@ router.get('/', async (req, res) => {
     const reviews = await Review.find({ status: 'approved' }).sort({ createdAt: -1 });
     return res.json(reviews);
   } catch (error) {
-    return res.status(500).json({ message: 'Error fetching reviews', error: error.message });
+    console.error('Error fetching reviews:', error);
+    return res.status(500).json({ message: 'Error fetching reviews' });
   }
 });
 
@@ -25,27 +21,36 @@ router.get('/all', verifyAdmin, async (req, res) => {
     const reviews = await Review.find({}).sort({ createdAt: -1 });
     return res.json(reviews);
   } catch (error) {
-    return res.status(500).json({ message: 'Error fetching all reviews', error: error.message });
+    console.error('Error fetching all reviews:', error);
+    return res.status(500).json({ message: 'Error fetching all reviews' });
   }
 });
 
 // POST /api/reviews - Public: Submit new guest review (Pending moderation)
 router.post('/', async (req, res) => {
   try {
-    const { name, location, rating, comment, packageName } = req.body;
-    if (!name || !comment) {
+    const { name, location, rating, comment, packageName, hpField } = req.body;
+    if (hpField && String(hpField).trim().length > 0) {
+      return res.status(400).json({ message: 'Submission rejected.' });
+    }
+    const cleanName = sanitizeStr(name, 100);
+    const cleanComment = sanitizeStr(comment, 1000);
+
+    if (!cleanName || !cleanComment) {
       return res.status(400).json({ message: 'Name and comment are required fields.' });
     }
 
+    const numericRating = Math.min(5, Math.max(1, Number(rating) || 5));
+
     const newRev = new Review({
       id: `rev-${Date.now()}`,
-      name: sanitizeStr(name),
-      location: sanitizeStr(location) || 'Visitor',
-      rating: Number(rating) || 5,
-      comment: sanitizeStr(comment),
+      name: cleanName,
+      location: sanitizeStr(location, 100) || 'Visitor',
+      rating: numericRating,
+      comment: cleanComment,
       date: new Date().toISOString().split('T')[0],
       status: 'pending',
-      packageName: sanitizeStr(packageName) || 'General Tour'
+      packageName: sanitizeStr(packageName, 120) || 'General Tour'
     });
 
     await newRev.save();
@@ -55,7 +60,8 @@ router.post('/', async (req, res) => {
       review: newRev
     });
   } catch (error) {
-    return res.status(400).json({ message: 'Failed to submit review', error: error.message });
+    console.error('Failed to submit review:', error);
+    return res.status(400).json({ message: 'Failed to submit review' });
   }
 });
 
@@ -63,16 +69,21 @@ router.post('/', async (req, res) => {
 router.put('/:id/status', verifyAdmin, async (req, res) => {
   try {
     const { status } = req.body;
+    if (!isValidStatus(status, ['pending', 'approved'])) {
+      return res.status(400).json({ message: 'Invalid status value.' });
+    }
+
     const rev = await Review.findOne({ id: req.params.id });
     if (!rev) {
       return res.status(404).json({ message: 'Review not found' });
     }
 
-    rev.status = status || 'approved';
+    rev.status = status;
     await rev.save();
     return res.json(rev);
   } catch (error) {
-    return res.status(400).json({ message: 'Failed to update review status', error: error.message });
+    console.error('Failed to update review status:', error);
+    return res.status(400).json({ message: 'Failed to update review status' });
   }
 });
 
@@ -85,7 +96,8 @@ router.delete('/:id', verifyAdmin, async (req, res) => {
     }
     return res.json({ success: true, message: 'Review deleted successfully' });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to delete review', error: error.message });
+    console.error('Failed to delete review:', error);
+    return res.status(500).json({ message: 'Failed to delete review' });
   }
 });
 

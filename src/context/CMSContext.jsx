@@ -65,61 +65,53 @@ const initialVisitorMedia = [
   }
 ];
 
+const loadFromStorage = (key, fallback) => {
+  const saved = localStorage.getItem(key);
+  if (saved) {
+    try {
+      return JSON.parse(saved);
+    } catch (e) {
+      console.error(`Failed to parse ${key}`, e);
+    }
+  }
+  return fallback;
+};
+
 export const CMSProvider = ({ children }) => {
   const [backendOnline, setBackendOnline] = useState(false);
   const [authToken, setAuthToken] = useState(() => sessionStorage.getItem('nbb_admin_token') || '');
 
   // 1. Packages State
-  const [packages, setPackages] = useState(() => {
-    const saved = localStorage.getItem('nbb_cms_packages');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error('Failed to parse saved packages', e);
-      }
-    }
-    return packagesData.map((pkg, idx) => {
-      const orig = pkg.numericPrice || 10000;
-      const discount = idx % 2 === 0 ? 15 : 0;
-      const finalPrice = Math.round(orig * (1 - discount / 100));
-      return {
-        ...pkg,
-        originalPrice: orig,
-        discountPercent: discount,
-        numericPrice: finalPrice,
-        price: `₹${finalPrice.toLocaleString('en-IN')}`
-      };
-    });
-  });
+  const [packages, setPackages] = useState(() =>
+    loadFromStorage(
+      'nbb_cms_packages',
+      packagesData.map((pkg, idx) => {
+        const orig = pkg.numericPrice || 10000;
+        const discount = idx % 2 === 0 ? 15 : 0;
+        const finalPrice = Math.round(orig * (1 - discount / 100));
+        return {
+          ...pkg,
+          originalPrice: orig,
+          discountPercent: discount,
+          numericPrice: finalPrice,
+          price: `₹${finalPrice.toLocaleString('en-IN')}`
+        };
+      })
+    )
+  );
 
   // 2. Reviews State
-  const [reviews, setReviews] = useState(() => {
-    const saved = localStorage.getItem('nbb_cms_reviews');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error('Failed to parse saved reviews', e);
-      }
-    }
-    return initialReviews;
-  });
+  const [reviews, setReviews] = useState(() => loadFromStorage('nbb_cms_reviews', initialReviews));
 
   // 3. Visitor Media State (Max 3 photos per upload)
-  const [visitorMedia, setVisitorMedia] = useState(() => {
-    const saved = localStorage.getItem('nbb_cms_visitor_media');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error('Failed to parse saved visitor media', e);
-      }
-    }
-    return initialVisitorMedia;
-  });
+  const [visitorMedia, setVisitorMedia] = useState(() =>
+    loadFromStorage('nbb_cms_visitor_media', initialVisitorMedia)
+  );
 
-  // 4. Admin Auth State
+  // 4. Bookings State
+  const [bookings, setBookings] = useState(() => loadFromStorage('nbb_cms_bookings', []));
+
+  // 5. Admin Auth State
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState(() => {
     return sessionStorage.getItem('nbb_admin_logged_in') === 'true';
   });
@@ -134,18 +126,24 @@ export const CMSProvider = ({ children }) => {
           const remotePkgs = await api.getPackages();
           if (remotePkgs && remotePkgs.length > 0) setPackages(remotePkgs);
 
-          const remoteRevs = isAdminLoggedIn ? await api.getAllReviews() : await api.getApprovedReviews();
+          const canFetchAdmin = isAdminLoggedIn && Boolean(authToken);
+          const remoteRevs = canFetchAdmin ? await api.getAllReviews(authToken) : await api.getApprovedReviews();
           if (remoteRevs && remoteRevs.length > 0) setReviews(remoteRevs);
 
-          const remoteMedia = isAdminLoggedIn ? await api.getAllMedia() : await api.getApprovedMedia();
+          const remoteMedia = canFetchAdmin ? await api.getAllMedia(authToken) : await api.getApprovedMedia();
           if (remoteMedia && remoteMedia.length > 0) setVisitorMedia(remoteMedia);
+
+          if (canFetchAdmin) {
+            const remoteBookings = await api.getBookings(authToken);
+            if (Array.isArray(remoteBookings)) setBookings(remoteBookings);
+          }
         } catch (err) {
           console.warn('Backend sync warning:', err.message);
         }
       }
     };
     syncWithBackend();
-  }, [isAdminLoggedIn]);
+  }, [isAdminLoggedIn, authToken]);
 
   // Save to localStorage when states update
   useEffect(() => {
@@ -157,15 +155,23 @@ export const CMSProvider = ({ children }) => {
   }, [reviews]);
 
   useEffect(() => {
-    localStorage.setItem('nbb_cms_visitor_media', JSON.stringify(visitorMedia));
+    try {
+      localStorage.setItem('nbb_cms_visitor_media', JSON.stringify(visitorMedia));
+    } catch (e) {
+      console.warn('Visitor media storage quota warning:', e.message);
+    }
   }, [visitorMedia]);
+
+  useEffect(() => {
+    localStorage.setItem('nbb_cms_bookings', JSON.stringify(bookings));
+  }, [bookings]);
 
   // Package Actions
   const addPackage = async (newPkg) => {
     const origPrice = Number(newPkg.originalPrice) || 0;
     const discount = Number(newPkg.discountPercent) || 0;
     const finalPrice = discount > 0 ? Math.round(origPrice * (1 - discount / 100)) : origPrice;
-    
+
     const formattedPkg = {
       id: newPkg.id || `pkg-${Date.now()}`,
       category: newPkg.category || 'offbeat',
@@ -183,27 +189,20 @@ export const CMSProvider = ({ children }) => {
     };
 
     if (backendOnline) {
-      try {
-        const resPkg = await api.addPackage(formattedPkg, authToken);
-        setPackages((prev) => [resPkg, ...prev]);
-        return resPkg;
-      } catch (err) {
-        console.warn('Fallback to local state:', err.message);
-      }
+      const resPkg = await api.addPackage(formattedPkg, authToken);
+      setPackages((prev) => [resPkg, ...prev]);
+      return resPkg;
     }
 
     setPackages((prev) => [formattedPkg, ...prev]);
+    return formattedPkg;
   };
 
   const updatePackage = async (id, updatedFields) => {
     if (backendOnline) {
-      try {
-        const resPkg = await api.updatePackage(id, updatedFields, authToken);
-        setPackages((prev) => prev.map((p) => (p.id === id ? resPkg : p)));
-        return resPkg;
-      } catch (err) {
-        console.warn('Fallback to local state update:', err.message);
-      }
+      const resPkg = await api.updatePackage(id, updatedFields, authToken);
+      setPackages((prev) => prev.map((p) => (p.id === id ? resPkg : p)));
+      return resPkg;
     }
 
     setPackages((prev) =>
@@ -227,11 +226,7 @@ export const CMSProvider = ({ children }) => {
 
   const deletePackage = async (id) => {
     if (backendOnline) {
-      try {
-        await api.deletePackage(id, authToken);
-      } catch (err) {
-        console.warn('Fallback local delete:', err.message);
-      }
+      await api.deletePackage(id, authToken);
     }
     setPackages((prev) => prev.filter((p) => p.id !== id));
   };
@@ -250,13 +245,9 @@ export const CMSProvider = ({ children }) => {
     };
 
     if (backendOnline) {
-      try {
-        const res = await api.submitReview(reviewData);
-        setReviews((prev) => [res.review || newRev, ...prev]);
-        return res.review;
-      } catch (err) {
-        console.warn('Fallback local review submission:', err.message);
-      }
+      const res = await api.submitReview(reviewData);
+      setReviews((prev) => [res.review || newRev, ...prev]);
+      return res.review;
     }
 
     setReviews((prev) => [newRev, ...prev]);
@@ -265,11 +256,7 @@ export const CMSProvider = ({ children }) => {
 
   const approveReview = async (id) => {
     if (backendOnline) {
-      try {
-        await api.updateReviewStatus(id, 'approved', authToken);
-      } catch (err) {
-        console.warn('Fallback local approval:', err.message);
-      }
+      await api.updateReviewStatus(id, 'approved', authToken);
     }
     setReviews((prev) =>
       prev.map((rev) => (rev.id === id ? { ...rev, status: 'approved' } : rev))
@@ -278,11 +265,7 @@ export const CMSProvider = ({ children }) => {
 
   const rejectReview = async (id) => {
     if (backendOnline) {
-      try {
-        await api.deleteReview(id, authToken);
-      } catch (err) {
-        console.warn('Fallback local deletion:', err.message);
-      }
+      await api.deleteReview(id, authToken);
     }
     setReviews((prev) => prev.filter((rev) => rev.id !== id));
   };
@@ -290,10 +273,10 @@ export const CMSProvider = ({ children }) => {
   // Visitor Media Upload Actions (MAX 3 PHOTOS ENFORCED)
   const submitVisitorMedia = async (mediaData) => {
     if (!mediaData.photos || mediaData.photos.length === 0) {
-      throw new Error('Please select at least one photo or video.');
+      throw new Error('Please select at least one photo.');
     }
     if (mediaData.photos.length > 3) {
-      throw new Error('Upload limit exceeded! You can upload a maximum of 3 photos/videos per submission.');
+      throw new Error('Upload limit exceeded! You can upload a maximum of 3 photos per submission.');
     }
 
     const newMedia = {
@@ -307,13 +290,9 @@ export const CMSProvider = ({ children }) => {
     };
 
     if (backendOnline) {
-      try {
-        const res = await api.submitVisitorMedia(mediaData);
-        setVisitorMedia((prev) => [res.media || newMedia, ...prev]);
-        return res.media;
-      } catch (err) {
-        console.warn('Fallback local media submission:', err.message);
-      }
+      const res = await api.submitVisitorMedia(mediaData);
+      setVisitorMedia((prev) => [res.media || newMedia, ...prev]);
+      return res.media;
     }
 
     setVisitorMedia((prev) => [newMedia, ...prev]);
@@ -322,11 +301,7 @@ export const CMSProvider = ({ children }) => {
 
   const approveVisitorMedia = async (id) => {
     if (backendOnline) {
-      try {
-        await api.updateMediaStatus(id, 'approved', authToken);
-      } catch (err) {
-        console.warn('Fallback local media approval:', err.message);
-      }
+      await api.updateMediaStatus(id, 'approved', authToken);
     }
     setVisitorMedia((prev) =>
       prev.map((med) => (med.id === id ? { ...med, status: 'approved' } : med))
@@ -335,16 +310,47 @@ export const CMSProvider = ({ children }) => {
 
   const rejectVisitorMedia = async (id) => {
     if (backendOnline) {
-      try {
-        await api.deleteMedia(id, authToken);
-      } catch (err) {
-        console.warn('Fallback local media deletion:', err.message);
-      }
+      await api.deleteMedia(id, authToken);
     }
     setVisitorMedia((prev) => prev.filter((med) => med.id !== id));
   };
 
-  // Admin Password Management with secure custom override support
+  // Booking Actions
+  const submitBooking = async (bookingData) => {
+    const newBooking = {
+      id: `bk-${Date.now()}`,
+      ...bookingData,
+      status: 'pending',
+      createdAt: new Date().toISOString()
+    };
+
+    if (backendOnline) {
+      const res = await api.submitBooking(bookingData);
+      setBookings((prev) => [res.booking || newBooking, ...prev]);
+      return res.booking || newBooking;
+    }
+
+    setBookings((prev) => [newBooking, ...prev]);
+    return newBooking;
+  };
+
+  const updateBookingStatus = async (id, status) => {
+    if (backendOnline) {
+      await api.updateBookingStatus(id, status, authToken);
+    }
+    setBookings((prev) =>
+      prev.map((b) => (b.id === id ? { ...b, status } : b))
+    );
+  };
+
+  const deleteBooking = async (id) => {
+    if (backendOnline) {
+      await api.deleteBooking(id, authToken);
+    }
+    setBookings((prev) => prev.filter((b) => b.id !== id));
+  };
+
+  // Offline-only local password management
   const [adminPassword, setAdminPassword] = useState(() => {
     return localStorage.getItem('nbb_custom_admin_pwd') || 'admin123';
   });
@@ -352,7 +358,7 @@ export const CMSProvider = ({ children }) => {
   const isDefaultPassword = adminPassword === 'admin123';
 
   const updateAdminPassword = (currentPwd, newPwd) => {
-    if (currentPwd !== adminPassword && currentPwd !== 'admin123' && currentPwd !== 'admin') {
+    if (currentPwd !== adminPassword) {
       return { success: false, message: 'Current password entered is incorrect.' };
     }
     if (!newPwd || newPwd.length < 6) {
@@ -360,13 +366,13 @@ export const CMSProvider = ({ children }) => {
     }
     setAdminPassword(newPwd);
     localStorage.setItem('nbb_custom_admin_pwd', newPwd);
-    return { success: true, message: 'Admin password updated and secured successfully!' };
+    return { success: true, message: 'Offline admin password updated successfully!' };
   };
 
   const resetAdminPassword = () => {
     setAdminPassword('admin123');
     localStorage.removeItem('nbb_custom_admin_pwd');
-    return { success: true, message: 'Password reset back to default (admin123).' };
+    return { success: true, message: 'Offline password reset back to default.' };
   };
 
   // Admin Auth Actions
@@ -381,12 +387,15 @@ export const CMSProvider = ({ children }) => {
           sessionStorage.setItem('nbb_admin_logged_in', 'true');
           return true;
         }
-      } catch (err) {
-        console.warn('Express Auth failed, trying local fallback password:', err.message);
+        return false;
+      } catch {
+        // When backend is online, never fall back to client-side password checks
+        return false;
       }
     }
 
-    if (password === adminPassword || password === 'admin123' || password === 'admin') {
+    // Offline demo mode fallback only when backend is unreachable
+    if (password === adminPassword) {
       setIsAdminLoggedIn(true);
       sessionStorage.setItem('nbb_admin_logged_in', 'true');
       return true;
@@ -427,6 +436,10 @@ export const CMSProvider = ({ children }) => {
         submitVisitorMedia,
         approveVisitorMedia,
         rejectVisitorMedia,
+        bookings,
+        submitBooking,
+        updateBookingStatus,
+        deleteBooking,
         isAdminLoggedIn,
         loginAdmin,
         logoutAdmin,

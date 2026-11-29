@@ -77,17 +77,19 @@ const TeaSommelierSection = () => {
 
   // Timer countdown effect
   useEffect(() => {
-    let interval = null;
-    if (timerRunning && timeLeft > 0) {
-      interval = setInterval(() => {
-        setTimeLeft((prev) => prev - 1);
-      }, 1000);
-    } else if (timeLeft === 0 && timerRunning) {
-      setTimerRunning(false);
-      setTimerComplete(true);
-    }
+    if (!timerRunning) return undefined;
+    const interval = setInterval(() => {
+      setTimeLeft((prev) => {
+        if (prev <= 1) {
+          setTimerRunning(false);
+          setTimerComplete(true);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
     return () => clearInterval(interval);
-  }, [timerRunning, timeLeft]);
+  }, [timerRunning]);
 
   const toggleTimer = () => {
     if (timeLeft === 0) {

@@ -4,7 +4,7 @@ import { useCMS } from '../context/CMSContext';
 import { useAntiBot } from '../context/AntiBotContext';
 
 const BookPage = () => {
-  const { packages } = useCMS();
+  const { packages, submitBooking } = useCMS();
   const { openVerifiedWhatsApp } = useAntiBot();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -31,6 +31,8 @@ const BookPage = () => {
 
   const [dateError, setDateError] = useState('');
   const [phoneError, setPhoneError] = useState('');
+  const [submitError, setSubmitError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
 
   const handleInputChange = (e) => {
@@ -73,8 +75,9 @@ const BookPage = () => {
     return diffDays > 0 ? `${diffDays} Nights` : 'Flexible';
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setSubmitError('');
     const pErr = validatePhone(formData.phone);
     if (pErr) {
       setPhoneError(pErr);
@@ -84,7 +87,20 @@ const BookPage = () => {
       setDateError('Departure date cannot be before arrival date.');
       return;
     }
-    setModalOpen(true);
+    setIsSubmitting(true);
+    try {
+      await submitBooking({
+        ...formData,
+        packageTitle: selectedPkg.title || formData.destination,
+        guests: numGuests,
+        estimatedTotal: totalCost
+      });
+      setModalOpen(true);
+    } catch (err) {
+      setSubmitError(err.message || 'Failed to submit booking request. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleWhatsAppDirect = () => {
@@ -224,9 +240,15 @@ const BookPage = () => {
                 </div>
               )}
 
+              {submitError && (
+                <div style={{ color: 'var(--red)', fontSize: '1.4rem', fontWeight: '600', marginTop: '1.5rem' }}>
+                  <i className="fas fa-circle-exclamation"></i> {submitError}
+                </div>
+              )}
+
               <div className="form-action-row">
-                <button type="submit" className="btn btn-primary btn-submit-booking">
-                  Confirm & Submit Booking <i className="fas fa-paper-plane"></i>
+                <button type="submit" className="btn btn-primary btn-submit-booking" disabled={isSubmitting}>
+                  {isSubmitting ? 'Submitting...' : 'Confirm & Submit Booking'} <i className="fas fa-paper-plane"></i>
                 </button>
                 <button type="button" className="btn btn-whatsapp btn-whatsapp-direct" onClick={handleWhatsAppDirect}>
                   <i className="fab fa-whatsapp"></i> Book via WhatsApp Instead

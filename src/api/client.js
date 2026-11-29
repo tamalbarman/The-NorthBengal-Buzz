@@ -1,4 +1,9 @@
-const API_BASE_URL = 'http://localhost:5000/api';
+const API_BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? '/api' : 'http://localhost:5000/api');
+
+const authHeaders = (token, isJson = false) => ({
+  ...(isJson ? { 'Content-Type': 'application/json' } : {}),
+  ...(token ? { Authorization: `Bearer ${token}` } : {})
+});
 
 export const api = {
   // 1. Health check
@@ -33,10 +38,7 @@ export const api = {
   addPackage: async (pkgData, token) => {
     const res = await fetch(`${API_BASE_URL}/packages`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      },
+      headers: authHeaders(token, true),
       body: JSON.stringify(pkgData)
     });
     const data = await res.json();
@@ -47,10 +49,7 @@ export const api = {
   updatePackage: async (id, pkgData, token) => {
     const res = await fetch(`${API_BASE_URL}/packages/${id}`, {
       method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      },
+      headers: authHeaders(token, true),
       body: JSON.stringify(pkgData)
     });
     const data = await res.json();
@@ -61,9 +60,7 @@ export const api = {
   deletePackage: async (id, token) => {
     const res = await fetch(`${API_BASE_URL}/packages/${id}`, {
       method: 'DELETE',
-      headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      }
+      headers: authHeaders(token)
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.message || 'Failed to delete package');
@@ -77,8 +74,10 @@ export const api = {
     return res.json();
   },
 
-  getAllReviews: async () => {
-    const res = await fetch(`${API_BASE_URL}/reviews/all`);
+  getAllReviews: async (token) => {
+    const res = await fetch(`${API_BASE_URL}/reviews/all`, {
+      headers: authHeaders(token)
+    });
     if (!res.ok) throw new Error('Failed to fetch all reviews');
     return res.json();
   },
@@ -97,10 +96,7 @@ export const api = {
   updateReviewStatus: async (id, status, token) => {
     const res = await fetch(`${API_BASE_URL}/reviews/${id}/status`, {
       method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      },
+      headers: authHeaders(token, true),
       body: JSON.stringify({ status })
     });
     const data = await res.json();
@@ -111,9 +107,7 @@ export const api = {
   deleteReview: async (id, token) => {
     const res = await fetch(`${API_BASE_URL}/reviews/${id}`, {
       method: 'DELETE',
-      headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      }
+      headers: authHeaders(token)
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.message || 'Failed to delete review');
@@ -127,8 +121,10 @@ export const api = {
     return res.json();
   },
 
-  getAllMedia: async () => {
-    const res = await fetch(`${API_BASE_URL}/media/all`);
+  getAllMedia: async (token) => {
+    const res = await fetch(`${API_BASE_URL}/media/all`, {
+      headers: authHeaders(token)
+    });
     if (!res.ok) throw new Error('Failed to fetch all visitor media');
     return res.json();
   },
@@ -150,10 +146,7 @@ export const api = {
   updateMediaStatus: async (id, status, token) => {
     const res = await fetch(`${API_BASE_URL}/media/${id}/status`, {
       method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      },
+      headers: authHeaders(token, true),
       body: JSON.stringify({ status })
     });
     const data = await res.json();
@@ -164,12 +157,70 @@ export const api = {
   deleteMedia: async (id, token) => {
     const res = await fetch(`${API_BASE_URL}/media/${id}`, {
       method: 'DELETE',
-      headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      }
+      headers: authHeaders(token)
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.message || 'Failed to delete media');
+    return data;
+  },
+
+  // 6. Bookings API
+  getBookings: async (token) => {
+    const res = await fetch(`${API_BASE_URL}/bookings`, {
+      headers: authHeaders(token)
+    });
+    if (!res.ok) throw new Error('Failed to fetch bookings');
+    return res.json();
+  },
+
+  submitBooking: async (bookingData) => {
+    const res = await fetch(`${API_BASE_URL}/bookings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(bookingData)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Failed to submit booking');
+    return data;
+  },
+
+  updateBookingStatus: async (id, status, token) => {
+    const res = await fetch(`${API_BASE_URL}/bookings/${id}/status`, {
+      method: 'PUT',
+      headers: authHeaders(token, true),
+      body: JSON.stringify({ status })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Failed to update booking status');
+    return data;
+  },
+
+  deleteBooking: async (id, token) => {
+    const res = await fetch(`${API_BASE_URL}/bookings/${id}`, {
+      method: 'DELETE',
+      headers: authHeaders(token)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Failed to delete booking');
+    return data;
+  },
+
+  // 7. Anti-Bot Contact Gateway API
+  getContactChallenge: async () => {
+    const res = await fetch(`${API_BASE_URL}/contact/challenge`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Failed to load security challenge');
+    return data;
+  },
+
+  verifyContactChallenge: async (payload) => {
+    const res = await fetch(`${API_BASE_URL}/contact/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Verification failed');
     return data;
   }
 };

@@ -340,7 +340,8 @@ h1, h2, h3, h4 {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 1.4rem 8%;
+  gap: 1.6rem;
+  padding: 1.2rem 4%;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04);
   border-bottom: 1px solid rgba(226, 232, 240, 0.8);
 }
@@ -348,7 +349,8 @@ h1, h2, h3, h4 {
 .header .brand-logo-wrap {
   display: flex;
   align-items: center;
-  gap: 1.2rem;
+  gap: 1rem;
+  flex-shrink: 0;
 }
 
 .header .logo-emblem-ring {
@@ -396,27 +398,35 @@ h1, h2, h3, h4 {
 .header .navbar {
   display: flex;
   align-items: center;
-  gap: 3rem;
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: 1.8rem;
 }
 
 .header .navbar a {
-  font-size: 1.6rem;
+  font-size: 1.45rem;
   font-weight: 600;
   color: var(--dark-navy);
   transition: color 0.3s ease;
   text-transform: lowercase;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
 }
 
 .header .navbar a.active,
 .header .navbar a:hover {
   color: var(--primary-teal);
-  font-weight: 800;
 }
 
 .nav-right {
   display: flex;
   align-items: center;
-  gap: 1.5rem;
+  gap: 1.4rem;
+  flex-shrink: 0;
+  padding-left: 1.4rem;
+  border-left: 1px solid rgba(148, 163, 184, 0.35);
 }
 
 /* ==========================================================================
@@ -758,6 +768,7 @@ section {
   margin-bottom: 2rem;
 }
 
+.home .slide .content h1,
 .home .slide .content h3 {
   font-size: 5.2rem;
   font-weight: 800;
@@ -1646,7 +1657,7 @@ section {
   .booking-layout { grid-template-columns: 1fr; gap: 3rem; }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 1180px) {
   #menu-btn { display: block; }
 
   .header {
@@ -1711,6 +1722,9 @@ section {
     font-size: 1.8rem;
     font-weight: 700;
   }
+}
+
+@media (max-width: 768px) {
 
   section {
     padding: 4rem 4%;
@@ -1721,7 +1735,8 @@ section {
     padding: 4rem 4%;
   }
 
-  .home .slide .content h3 {
+  .home .slide .content h1,
+.home .slide .content h3 {
     font-size: 3.2rem;
     line-height: 1.25;
   }
@@ -4336,7 +4351,8 @@ section {
     padding: 0.4rem;
   }
 
-  .home .slide .content h3 {
+  .home .slide .content h1,
+.home .slide .content h3 {
     font-size: 2.6rem;
   }
 

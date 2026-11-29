@@ -156,11 +156,11 @@ console.log('\n🔒 SUITE 6: Site Configuration & Privacy Security');
 assert(SITE_CONFIG.name === 'The Northbengal Buzz', 'Brand name is correctly configured');
 assert(SITE_CONFIG.email === 'thenorthbengalbuzz@gmail.com', 'Official public contact email is set');
 assert(SITE_CONFIG.displayPhone.includes('•••••'), 'Phone number is obfuscated on public display to prevent bot harvesting');
+assert(SITE_CONFIG.getWhatsAppUrl === undefined, 'Phone number helper is removed from public client config');
 
-const testMsg = 'Booking inquiry test';
-const generatedWhatsAppUrl = SITE_CONFIG.getWhatsAppUrl(testMsg);
-assert(generatedWhatsAppUrl.startsWith('https://wa.me/917478286972'), 'WhatsApp URL contains authorized business phone');
-assert(generatedWhatsAppUrl.includes(encodeURIComponent(testMsg)), 'WhatsApp URL properly URL-encodes target message');
+const siteConfigSrc = fs.readFileSync(path.resolve('src/config/siteConfig.js'), 'utf8');
+const antiBotSrc = fs.readFileSync(path.resolve('src/context/AntiBotContext.jsx'), 'utf8');
+assert(!siteConfigSrc.includes('74782') && !siteConfigSrc.includes('86972') && !antiBotSrc.includes('86972'), 'Real phone number is completely removed from client JS source');
 
 // ============================================================================
 // SUITE 7: ESSENTIAL COMPONENT & PAGE FILES EXISTENCE
@@ -193,13 +193,104 @@ const requiredFiles = [
   'src/pages/NotFound.jsx',
   'src/context/ThemeContext.jsx',
   'src/context/CMSContext.jsx',
-  'src/context/AntiBotContext.jsx'
+  'src/context/AntiBotContext.jsx',
+  'server/models/Booking.js',
+  'server/routes/bookingRoutes.js',
+  'server/utils/validation.js',
+  'server/.env.example'
 ];
 
 requiredFiles.forEach((file) => {
   const fullPath = path.resolve(file);
   assert(fs.existsSync(fullPath), `Required core module exists: ${file}`);
 });
+
+// ============================================================================
+// SUITE 6: SECURITY & VALIDATION HARDENING CHECKS
+// ============================================================================
+console.log('\n🔒 SUITE 6: Security & Validation Hardening');
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { sanitizeStr, isValidImageUrl, isValidStatus } = require('../server/utils/validation.js');
+
+assert(sanitizeStr('<script>alert(1)</script>') === '&lt;script&gt;alert(1)&lt;/script&gt;', 'sanitizeStr escapes HTML tags');
+assert(isValidImageUrl('/assets/images/img-13.jpg') === true, 'isValidImageUrl allows local /assets/ paths');
+assert(isValidImageUrl('https://example.com/photo.jpg') === true, 'isValidImageUrl allows https URLs');
+assert(isValidImageUrl('data:image/png;base64,iVBORw0KGgo=') === true, 'isValidImageUrl allows base64 PNG data URLs');
+assert(isValidImageUrl('javascript:alert(1)') === false, 'isValidImageUrl blocks javascript: URLs');
+assert(isValidImageUrl('data:text/html,<script>alert(1)</script>') === false, 'isValidImageUrl blocks data:text/html URLs');
+assert(isValidStatus('approved', ['pending', 'approved']) === true, 'isValidStatus accepts valid status');
+assert(isValidStatus('hacked', ['pending', 'approved']) === false, 'isValidStatus rejects invalid status');
+
+const apiClientSrc = fs.readFileSync(path.resolve('src/api/client.js'), 'utf8');
+assert(apiClientSrc.includes('VITE_API_URL'), 'API client supports VITE_API_URL environment variable');
+assert(apiClientSrc.includes('getAllReviews: async (token)'), 'getAllReviews accepts auth token');
+assert(apiClientSrc.includes('getAllMedia: async (token)'), 'getAllMedia accepts auth token');
+assert(apiClientSrc.includes('submitBooking'), 'API client exposes submitBooking');
+
+// ============================================================================
+// SUITE 7 (INTEGRATION): EXPRESS & NETLIFY FUNCTION HANDLER CHECKS
+// ============================================================================
+console.log('\n🌐 SUITE 7: Express & Netlify Function Handler Integration');
+process.env.URL = 'https://thenorthbengalbuzz.com';
+const serverless = require('serverless-http');
+const expressApp = require('../server/server.js');
+const serverlessHandler = serverless(expressApp);
+
+const invokeApi = async (method, reqPath, body = null, headers = {}) => {
+  const event = {
+    httpMethod: method,
+    path: reqPath,
+    headers: { 'content-type': 'application/json', ...headers },
+    body: body ? JSON.stringify(body) : null,
+    isBase64Encoded: false
+  };
+  return serverlessHandler(event, {});
+};
+
+const healthRes = await invokeApi('GET', '/api/health');
+assert(healthRes.statusCode === 200, 'GET /api/health returns 200 OK');
+
+const netlifyHealthRes = await invokeApi('GET', '/.netlify/functions/api/health');
+assert(netlifyHealthRes.statusCode === 200, 'GET /.netlify/functions/api/health returns 200 OK');
+
+const badLoginRes = await invokeApi('POST', '/api/auth/login', { password: 'wrong_password' }, { origin: 'https://thenorthbengalbuzz.com' });
+assert(badLoginRes.statusCode === 401, 'POST /api/auth/login rejects wrong password with 401 and allows Netlify production Origin');
+
+const goodLoginRes = await invokeApi('POST', '/api/auth/login', { password: process.env.ADMIN_PASSWORD || 'admin123' });
+const loginBody = JSON.parse(goodLoginRes.body || '{}');
+assert(goodLoginRes.statusCode === 200 && Boolean(loginBody.token), 'POST /api/auth/login returns 200 and JWT token for valid password');
+
+const unauthReviewsRes = await invokeApi('GET', '/api/reviews/all');
+assert(unauthReviewsRes.statusCode === 401, 'GET /api/reviews/all rejects unauthenticated request with 401');
+
+const unauthBookingsRes = await invokeApi('GET', '/api/bookings');
+assert(unauthBookingsRes.statusCode === 401, 'GET /api/bookings rejects unauthenticated request with 401');
+
+const badMediaRes = await invokeApi('POST', '/api/media', { photos: ['javascript:alert(1)'] });
+assert(badMediaRes.statusCode === 400, 'POST /api/media rejects unsafe javascript: image URL with 400');
+
+const badBookingRes = await invokeApi('POST', '/api/bookings', { name: 'Test', email: 'test@example.com', phone: '123', destination: 'sandakphu' });
+assert(badBookingRes.statusCode === 400, 'POST /api/bookings rejects invalid phone number with 400');
+
+const badOriginRes = await invokeApi('GET', '/api/health', null, { origin: 'https://evil-site.example.com' });
+assert(badOriginRes.statusCode === 403, 'CORS blocks untrusted external Origin with 403');
+assert(!healthRes.headers['x-powered-by'], 'X-Powered-By fingerprinting header is disabled');
+
+// Anti-bot server-side phone gate & honeypot tests
+process.env.WHATSAPP_NUMBER = '919999900000';
+const challengeRes = await invokeApi('GET', '/api/contact/challenge');
+const challengeBody = JSON.parse(challengeRes.body || '{}');
+assert(challengeRes.statusCode === 200 && challengeBody.question && challengeBody.challengeToken && challengeBody.answer === undefined, 'GET /api/contact/challenge returns signed token without exposing answer');
+
+const wrongVerifyRes = await invokeApi('POST', '/api/contact/verify', { challengeToken: challengeBody.challengeToken, answer: -999 });
+assert(wrongVerifyRes.statusCode === 400, 'POST /api/contact/verify rejects incorrect answer with 400');
+
+const honeypotVerifyRes = await invokeApi('POST', '/api/contact/verify', { challengeToken: challengeBody.challengeToken, answer: 10, hpField: 'http://spam.bot' });
+assert(honeypotVerifyRes.statusCode === 400, 'POST /api/contact/verify rejects bot honeypot submission with 400');
+
+const honeypotBookingRes = await invokeApi('POST', '/api/bookings', { name: 'Bot', email: 'bot@example.com', phone: '9876543210', destination: 'sandakphu', hpField: 'spam' });
+assert(honeypotBookingRes.statusCode === 400, 'POST /api/bookings rejects bot honeypot submission with 400');
 
 // ============================================================================
 // FINAL SUMMARY REPORT

@@ -1,128 +1,135 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback } from 'react';
+import { api } from '../api/client';
 
 const AntiBotContext = createContext();
 
-// Protected phone fragment assembly (obscured from static scraping bots)
-const getProtectedPhone = () => {
-  const parts = ['91', '74782', '86972'];
-  return parts.join('');
-};
-
-const SESSION_KEY = 'nbb_human_verified_ts';
-const VERIFICATION_TTL_MS = 20 * 60 * 1000; // 20 minutes
+const SESSION_TOKEN_KEY = 'nbb_human_verified_token';
 
 export const AntiBotProvider = ({ children }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [pendingMessage, setPendingMessage] = useState('');
-  const [challenge, setChallenge] = useState({ q: '', a: 0 });
+  const [challenge, setChallenge] = useState({ q: '', token: '' });
   const [userAnswer, setUserAnswer] = useState('');
+  const [hpField, setHpField] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [isSuccess, setIsSuccess] = useState(false);
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [verifiedUrl, setVerifiedUrl] = useState('');
 
-  // Check if session has a valid, non-expired human verification
-  const isHumanVerified = useCallback(() => {
+  const getStoredToken = () => {
     try {
-      const storedTs = sessionStorage.getItem(SESSION_KEY);
-      if (!storedTs) return false;
-      const ts = parseInt(storedTs, 10);
-      return Date.now() - ts < VERIFICATION_TTL_MS;
+      return sessionStorage.getItem(SESSION_TOKEN_KEY) || '';
     } catch {
-      return false;
+      return '';
     }
+  };
+
+  const isHumanVerified = useCallback(() => {
+    return Boolean(getStoredToken());
   }, []);
 
-  // Generate a randomized math challenge
-  const generateChallenge = useCallback(() => {
-    const num1 = Math.floor(Math.random() * 12) + 3; // 3 to 14
-    const num2 = Math.floor(Math.random() * 9) + 2;  // 2 to 10
-    const isAddition = Math.random() > 0.3; // 70% addition, 30% subtraction
-
-    if (isAddition) {
-      setChallenge({
-        q: `${num1} + ${num2}`,
-        a: num1 + num2
-      });
-    } else {
-      const high = Math.max(num1, num2);
-      const low = Math.min(num1, num2);
-      const safeHigh = high === low ? high + 3 : high;
-      setChallenge({
-        q: `${safeHigh} - ${low}`,
-        a: safeHigh - low
-      });
-    }
+  // Fetch a server-signed math challenge (answer is never sent to browser)
+  const generateChallenge = useCallback(async () => {
     setUserAnswer('');
     setErrorMsg('');
+    setVerifiedUrl('');
+    try {
+      const data = await api.getContactChallenge();
+      setChallenge({ q: data.question, token: data.challengeToken });
+    } catch {
+      setChallenge({ q: 'Security server unavailable', token: '' });
+      setErrorMsg('WhatsApp verification server is offline. Please use the Book Trip form or email us directly.');
+    }
   }, []);
 
-  // Safely execute WhatsApp redirection with verified human check
-  const executeWhatsAppRedirect = useCallback((message) => {
-    const phone = getProtectedPhone();
-    const finalMsg = message || 'Hello The Northbengal Buzz! I would like to inquire about a tour package or tea products.';
-    const url = `https://wa.me/${phone}?text=${encodeURIComponent(finalMsg)}`;
-    
-    // Check if on mobile/tablet or desktop
+  const executeWhatsAppRedirect = useCallback((url) => {
+    if (!url) return;
     const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
     if (isMobile) {
       window.location.href = url;
     } else {
       const newWin = window.open(url, '_blank', 'noopener,noreferrer');
-      // If popup blocker blocked the new tab, redirect in current window
       if (!newWin || newWin.closed || typeof newWin.closed === 'undefined') {
         window.location.href = url;
       }
     }
   }, []);
 
-  // Public trigger to open WhatsApp with human verification gate
-  const openVerifiedWhatsApp = useCallback((message = '') => {
-    if (isHumanVerified()) {
-      executeWhatsAppRedirect(message);
+  // Public trigger to open WhatsApp with server-side human verification gate
+  const openVerifiedWhatsApp = useCallback(async (message = '') => {
+    const token = getStoredToken();
+    if (token) {
+      try {
+        const res = await api.verifyContactChallenge({ verifiedToken: token, message });
+        if (res.url) {
+          executeWhatsAppRedirect(res.url);
+          return;
+        }
+      } catch {
+        try {
+          sessionStorage.removeItem(SESSION_TOKEN_KEY);
+        } catch {
+          // ignore storage errors
+        }
+      }
+    }
+
+    setPendingMessage(message);
+    setIsSuccess(false);
+    setHpField('');
+    setIsModalOpen(true);
+    await generateChallenge();
+  }, [executeWhatsAppRedirect, generateChallenge]);
+
+  // Submit challenge answer to server
+  const submitVerification = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!challenge.token) {
+      setErrorMsg('Verification service unavailable. Please use our Booking form or email.');
       return;
     }
 
-    // Require human verification
-    setPendingMessage(message);
-    setIsSuccess(false);
-    generateChallenge();
-    setIsModalOpen(true);
-  }, [isHumanVerified, executeWhatsAppRedirect, generateChallenge]);
-
-  // Submit challenge answer
-  const submitVerification = (e) => {
-    if (e && e.preventDefault) e.preventDefault();
     const parsed = parseInt(userAnswer.trim(), 10);
-
     if (isNaN(parsed)) {
       setErrorMsg('Please enter a valid numeric answer.');
       return;
     }
 
-    if (parsed === challenge.a) {
-      setIsSuccess(true);
-      setErrorMsg('');
+    setIsVerifying(true);
+    setErrorMsg('');
+    try {
+      const res = await api.verifyContactChallenge({
+        challengeToken: challenge.token,
+        answer: parsed,
+        message: pendingMessage,
+        hpField
+      });
 
-      // Mark session as verified with timestamp
-      try {
-        sessionStorage.setItem(SESSION_KEY, Date.now().toString());
-      } catch (err) {
-        console.warn('SessionStorage unavailable:', err);
+      setIsSuccess(true);
+      setVerifiedUrl(res.url);
+
+      if (res.verifiedToken) {
+        try {
+          sessionStorage.setItem(SESSION_TOKEN_KEY, res.verifiedToken);
+        } catch {
+          // ignore storage errors
+        }
       }
 
-      // Execute redirect SYNCHRONOUSLY within the user's submit event so popups are allowed
-      const targetMessage = pendingMessage;
-      executeWhatsAppRedirect(targetMessage);
+      executeWhatsAppRedirect(res.url);
 
-      // Close modal cleanly after brief visual confirmation
       setTimeout(() => {
         setIsModalOpen(false);
         setIsSuccess(false);
         setPendingMessage('');
         setUserAnswer('');
-      }, 400);
-    } else {
-      setErrorMsg('Incorrect answer. Please try this new verification question.');
-      generateChallenge();
+        setVerifiedUrl('');
+      }, 600);
+    } catch (err) {
+      setErrorMsg(err.message || 'Incorrect answer. Please try this new verification question.');
+      await generateChallenge();
+    } finally {
+      setIsVerifying(false);
     }
   };
 
@@ -130,8 +137,10 @@ export const AntiBotProvider = ({ children }) => {
     setIsModalOpen(false);
     setErrorMsg('');
     setUserAnswer('');
+    setHpField('');
     setPendingMessage('');
     setIsSuccess(false);
+    setVerifiedUrl('');
   };
 
   return (
@@ -143,9 +152,13 @@ export const AntiBotProvider = ({ children }) => {
         challenge,
         userAnswer,
         setUserAnswer,
+        hpField,
+        setHpField,
         submitVerification,
         errorMsg,
         isSuccess,
+        isVerifying,
+        verifiedUrl,
         pendingMessage,
         refreshChallenge: generateChallenge,
         isHumanVerified

@@ -15,30 +15,72 @@ const VisitorGallerySection = () => {
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
-  // Handle Photo Selection with strict 3 max check
+  const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+  const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB raw input max
+
+  // Compress image via canvas to keep storage lightweight
+  const compressImageToDataUrl = (file) =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error(`Invalid image file: ${file.name}`));
+        img.onload = () => {
+          const maxDim = 1200;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width > height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          const outputType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+          resolve(canvas.toDataURL(outputType, 0.8));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+  // Handle Photo Selection with strict 3 max check, MIME validation, and compression
   const handleFileChange = (e) => {
     setErrorMsg('');
-    const files = Array.from(e.target.files);
+    const files = Array.from(e.target.files || []);
 
     if (files.length > 3) {
-      setErrorMsg('⚠️ Storage Limit Exceeded: You can upload a MAXIMUM of 3 photos/videos per submission.');
+      setErrorMsg('⚠️ Storage Limit Exceeded: You can upload a MAXIMUM of 3 photos per submission.');
     }
 
-    const validFiles = files.slice(0, 3);
-    const filePromises = validFiles.map((file) => {
-      return new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          resolve(reader.result);
-        };
-        reader.readAsDataURL(file);
-      });
-    });
+    const validFiles = [];
+    for (const file of files.slice(0, 3)) {
+      if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+        setErrorMsg('Only JPEG, PNG, WEBP, or GIF image files are allowed.');
+        return;
+      }
+      if (file.size > MAX_FILE_SIZE_BYTES) {
+        setErrorMsg(`File "${file.name}" exceeds the 5MB maximum size limit.`);
+        return;
+      }
+      validFiles.push(file);
+    }
 
-    Promise.all(filePromises).then((dataUrls) => {
-      setFormData((prev) => ({ ...prev, photos: dataUrls }));
-      setSelectedPreviews(dataUrls);
-    });
+    Promise.all(validFiles.map(compressImageToDataUrl))
+      .then((dataUrls) => {
+        setFormData((prev) => ({ ...prev, photos: dataUrls }));
+        setSelectedPreviews(dataUrls);
+      })
+      .catch((err) => {
+        setErrorMsg(err.message || 'Failed to process selected images.');
+      });
   };
 
   const removePhoto = (index) => {
@@ -48,7 +90,7 @@ const VisitorGallerySection = () => {
     setSelectedPreviews(updated);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
 
@@ -63,7 +105,7 @@ const VisitorGallerySection = () => {
     }
 
     try {
-      submitVisitorMedia(formData);
+      await submitVisitorMedia(formData);
       setSuccessMsg('✨ Photo memories submitted successfully! Your photos have been sent to the Admin for approval and will appear on the gallery once verified.');
       setFormData({ authorName: '', location: '', caption: '', photos: [] });
       setSelectedPreviews([]);

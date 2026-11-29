@@ -2,12 +2,7 @@ const express = require('express');
 const router = express.Router();
 const VisitorMedia = require('../models/VisitorMedia');
 const { verifyAdmin } = require('../middleware/auth');
-
-// Simple XSS Sanitization Helper
-const sanitizeStr = (str) => {
-  if (typeof str !== 'string') return str;
-  return str.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-};
+const { sanitizeStr, isValidImageUrl, isValidStatus } = require('../utils/validation');
 
 // GET /api/media - Public: Get approved visitor photo gallery entries
 router.get('/', async (req, res) => {
@@ -15,7 +10,8 @@ router.get('/', async (req, res) => {
     const media = await VisitorMedia.find({ status: 'approved' }).sort({ createdAt: -1 });
     return res.json(media);
   } catch (error) {
-    return res.status(500).json({ message: 'Error fetching visitor gallery', error: error.message });
+    console.error('Error fetching visitor gallery:', error);
+    return res.status(500).json({ message: 'Error fetching visitor gallery' });
   }
 });
 
@@ -25,33 +21,55 @@ router.get('/all', verifyAdmin, async (req, res) => {
     const media = await VisitorMedia.find({}).sort({ createdAt: -1 });
     return res.json(media);
   } catch (error) {
-    return res.status(500).json({ message: 'Error fetching visitor media entries', error: error.message });
+    console.error('Error fetching visitor media entries:', error);
+    return res.status(500).json({ message: 'Error fetching visitor media entries' });
   }
 });
 
-// POST /api/media - Public: Submit visitor photos/videos (STRICT MAX 3 PHOTOS LIMIT ENFORCED)
+// POST /api/media - Public: Submit visitor photos (STRICT MAX 3 PHOTOS LIMIT ENFORCED)
 router.post('/', async (req, res) => {
   try {
-    const { authorName, location, caption, photos } = req.body;
+    const { authorName, location, caption, photos, hpField } = req.body;
+
+    if (hpField && String(hpField).trim().length > 0) {
+      return res.status(400).json({ message: 'Submission rejected.' });
+    }
 
     if (!photos || !Array.isArray(photos) || photos.length === 0) {
       return res.status(400).json({ message: 'Please select at least 1 photo to upload.' });
     }
 
-    // STRICT MAX 3 PHOTOS VALIDATION
     if (photos.length > 3) {
       return res.status(400).json({
         success: false,
-        message: 'Upload storage limit exceeded! You can upload a maximum of 3 photos/videos per submission.'
+        message: 'Upload storage limit exceeded! You can upload a maximum of 3 photos per submission.'
       });
+    }
+
+    const validatedPhotos = [];
+    for (const photo of photos) {
+      if (!isValidImageUrl(photo)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid image format. Only PNG, JPEG, WEBP, GIF images or HTTPS URLs are allowed.'
+        });
+      }
+      // Cap individual image payload (~2.5MB base64)
+      if (photo.length > 3 * 1024 * 1024) {
+        return res.status(400).json({
+          success: false,
+          message: 'One or more images exceed the maximum allowed size.'
+        });
+      }
+      validatedPhotos.push(photo.trim());
     }
 
     const newMedia = new VisitorMedia({
       id: `vmed-${Date.now()}`,
-      authorName: sanitizeStr(authorName) || 'Anonymous Traveler',
-      location: sanitizeStr(location) || 'North Bengal Explorer',
-      caption: sanitizeStr(caption) || '',
-      photos: photos.slice(0, 3), // Safety cap
+      authorName: sanitizeStr(authorName, 100) || 'Anonymous Traveler',
+      location: sanitizeStr(location, 100) || 'North Bengal Explorer',
+      caption: sanitizeStr(caption, 300) || '',
+      photos: validatedPhotos,
       uploadDate: new Date().toISOString().split('T')[0],
       status: 'pending'
     });
@@ -63,7 +81,8 @@ router.post('/', async (req, res) => {
       media: newMedia
     });
   } catch (error) {
-    return res.status(400).json({ message: 'Failed to upload visitor media', error: error.message });
+    console.error('Failed to upload visitor media:', error);
+    return res.status(400).json({ message: 'Failed to upload visitor media' });
   }
 });
 
@@ -71,16 +90,21 @@ router.post('/', async (req, res) => {
 router.put('/:id/status', verifyAdmin, async (req, res) => {
   try {
     const { status } = req.body;
+    if (!isValidStatus(status, ['pending', 'approved'])) {
+      return res.status(400).json({ message: 'Invalid status value.' });
+    }
+
     const item = await VisitorMedia.findOne({ id: req.params.id });
     if (!item) {
       return res.status(404).json({ message: 'Visitor media entry not found' });
     }
 
-    item.status = status || 'approved';
+    item.status = status;
     await item.save();
     return res.json(item);
   } catch (error) {
-    return res.status(400).json({ message: 'Failed to update media status', error: error.message });
+    console.error('Failed to update media status:', error);
+    return res.status(400).json({ message: 'Failed to update media status' });
   }
 });
 
@@ -93,7 +117,8 @@ router.delete('/:id', verifyAdmin, async (req, res) => {
     }
     return res.json({ success: true, message: 'Visitor media deleted successfully' });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to delete visitor media', error: error.message });
+    console.error('Failed to delete visitor media:', error);
+    return res.status(500).json({ message: 'Failed to delete visitor media' });
   }
 });
 
